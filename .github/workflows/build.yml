@@ -1,0 +1,57 @@
+name: Build OutPlay ChatGames
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.14.3'
+
+      - name: Locate project
+        id: project
+        run: |
+          find_project() { grep -rl --include=settings.gradle "OutPlay-ChatGames" . | head -n 1; }
+          file=$(find_project)
+          if [ -z "$file" ]; then
+            for zip in ./*ChatGames*.zip; do
+              if [ -f "$zip" ]; then unzip -oq "$zip" -d _unzipped; break; fi
+            done
+            file=$(find_project)
+          fi
+          if [ -z "$file" ]; then
+            echo "::error::Project files are missing. Upload build.gradle, settings.gradle, gradle.properties and src (or the OutPlay-ChatGames.zip)."
+            echo "Files currently in the repository:"
+            find . -type f -not -path './.git/*'
+            exit 1
+          fi
+          echo "dir=$(dirname "$file")" >> "$GITHUB_OUTPUT"
+
+      - name: Build with Gradle
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: gradle build --no-daemon --stacktrace
+
+      - name: Upload plugin JAR
+        uses: actions/upload-artifact@v7
+        with:
+          name: OutPlay-ChatGames
+          path: ${{ steps.project.outputs.dir }}/build/libs/*.jar
+          if-no-files-found: error
